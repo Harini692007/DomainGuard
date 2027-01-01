@@ -22,7 +22,7 @@ export function safeExternalUrl(raw: string): string | null {
   }
 }
 
-export const BRAND_LOGO_SRC = '/assets/aistudio/Screenshot_2026-12-31_102030_5df08d5d.png';
+export const BRAND_LOGO_SRC = `${import.meta.env.BASE_URL}assets/aistudio/Screenshot_2026-12-31_102030_5df08d5d.png`;
 
 export function BrandLogo({
   size = 'md',
