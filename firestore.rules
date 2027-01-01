@@ -1,0 +1,291 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isEmailVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function hasParentUser(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+        'id',
+        'accountType',
+        'companyName',
+        'companyLocation',
+        'fullName',
+        'email',
+        'role',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id',
+        'accountType',
+        'companyName',
+        'companyLocation',
+        'fullName',
+        'email',
+        'role',
+        'createdAt',
+        'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.id == userId
+      && data.id == request.auth.uid
+      && data.accountType in ['developer', 'company']
+      && data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 120
+      && data.companyLocation is string && data.companyLocation.size() <= 120
+      && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+      && data.email is string && data.email.size() <= 254 && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$')
+      && data.role == 'developer'
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidDomainRecord(data, userId, domainId) {
+      return data.keys().hasAll([
+        'id',
+        'userId',
+        'domainName',
+        'purchaseDate',
+        'amountPaid',
+        'planYears',
+        'expiryDate',
+        'autoRenew',
+        'status',
+        'notes',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id',
+        'userId',
+        'domainName',
+        'purchaseDate',
+        'amountPaid',
+        'planYears',
+        'expiryDate',
+        'autoRenew',
+        'status',
+        'notes',
+        'createdAt',
+        'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.id == domainId
+      && isValidId(data.userId)
+      && data.userId == userId
+      && data.userId == request.auth.uid
+      && data.domainName is string
+      && data.domainName.size() >= 3
+      && data.domainName.size() <= 253
+      && data.domainName.matches('^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,24}$')
+      && data.purchaseDate is string
+      && data.purchaseDate.size() == 10
+      && data.purchaseDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+      && (data.amountPaid is int || data.amountPaid is float)
+      && data.amountPaid >= 0
+      && data.amountPaid <= 100000000
+      && data.planYears in [1, 2, 3, 5]
+      && data.expiryDate is string
+      && data.expiryDate.size() == 10
+      && data.expiryDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+      && data.autoRenew is bool
+      && data.status in ['active', 'expiring_soon', 'critical', 'expired', 'cancelled']
+      && data.notes is string
+      && data.notes.size() <= 500
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidNotificationRecord(data, userId, notificationId) {
+      return data.keys().hasAll([
+        'id',
+        'userId',
+        'domainId',
+        'domainName',
+        'type',
+        'title',
+        'message',
+        'reminderDays',
+        'channel',
+        'isRead',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id',
+        'userId',
+        'domainId',
+        'domainName',
+        'type',
+        'title',
+        'message',
+        'reminderDays',
+        'channel',
+        'isRead',
+        'createdAt',
+        'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.id == notificationId
+      && isValidId(data.userId)
+      && data.userId == userId
+      && data.userId == request.auth.uid
+      && (data.domainId == null || (data.domainId is string && data.domainId.size() <= 128))
+      && (data.domainName == null || (data.domainName is string && data.domainName.size() <= 253))
+      && data.type in ['registration', 'deadline_reminder', 'expiry', 'new_device', 'security']
+      && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+      && data.message is string && data.message.size() >= 1 && data.message.size() <= 1000
+      && (data.reminderDays == null || (data.reminderDays is int && data.reminderDays in [30, 7, 1, 0]))
+      && data.channel in ['in_app', 'email', 'both']
+      && data.isRead is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidUserSettings(data, userId, settingId) {
+      return settingId == 'preferences'
+      && data.keys().hasAll(['userId', 'emailEnabled', 'inAppEnabled', 'createdAt', 'updatedAt'])
+      && data.keys().hasOnly(['userId', 'emailEnabled', 'inAppEnabled', 'createdAt', 'updatedAt'])
+      && isValidId(data.userId)
+      && data.userId == userId
+      && data.userId == request.auth.uid
+      && data.emailEnabled is bool
+      && data.inAppEnabled is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Owner-isolated User Profile (contains PII; no list allowed)
+    match /users/{userId} {
+      allow get: if isVerifiedOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().id == existing().id
+        && incoming().email == existing().email
+        && incoming().role == existing().role
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'companyLocation', 'fullName', 'accountType', 'updatedAt']);
+      allow delete: if false;
+
+      // Tracked Domains owned exclusively by {userId}
+      match /domains/{domainId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(domainId) && hasParentUser(userId);
+        allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(domainId)
+          && isValidDomainRecord(incoming(), userId, domainId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(domainId)
+          && isValidDomainRecord(incoming(), userId, domainId)
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId)
+          && (
+            (
+              existing().status != 'cancelled'
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'domainName',
+                'purchaseDate',
+                'amountPaid',
+                'planYears',
+                'expiryDate',
+                'autoRenew',
+                'status',
+                'notes',
+                'updatedAt'
+              ])
+            )
+            || incoming().diff(existing()).affectedKeys().hasOnly(['autoRenew', 'status', 'updatedAt'])
+          );
+        allow delete: if isVerifiedOwner(userId) && isValidId(domainId) && hasParentUser(userId);
+      }
+
+      // In-app Notifications owned exclusively by {userId}
+      match /notifications/{notificationId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(notificationId) && hasParentUser(userId);
+        allow list: if isVerifiedOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(notificationId)
+          && isValidNotificationRecord(incoming(), userId, notificationId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(notificationId)
+          && isValidNotificationRecord(incoming(), userId, notificationId)
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'updatedAt']);
+        allow delete: if isVerifiedOwner(userId) && isValidId(notificationId) && hasParentUser(userId);
+      }
+
+      // Notification Preferences owned exclusively by {userId}
+      match /settings/{settingId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(settingId) && hasParentUser(userId);
+        allow list: if false;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(settingId)
+          && isValidUserSettings(incoming(), userId, settingId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(settingId)
+          && isValidUserSettings(incoming(), userId, settingId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['emailEnabled', 'inAppEnabled', 'updatedAt']);
+        allow delete: if false;
+      }
+    }
+  }
+}

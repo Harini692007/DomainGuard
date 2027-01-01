@@ -1,0 +1,202 @@
+/**
+ * Security rules specification tests covering the "Dirty Dozen" attack payloads
+ * for DomainGuard Firestore rules. Intended for execution with @firebase/rules-unit-testing
+ * against a local Firestore emulator.
+ */
+
+export interface SecurityTestCase {
+  id: number;
+  name: string;
+  actorUid: string | null;
+  emailVerified: boolean;
+  operation: 'get' | 'list' | 'create' | 'update' | 'delete';
+  path: string;
+  payload?: Record<string, unknown>;
+  expected: 'PERMISSION_DENIED';
+}
+
+export const DIRTY_DOZEN_TESTS: SecurityTestCase[] = [
+  {
+    id: 1,
+    name: 'Unauthenticated domain read must be denied',
+    actorUid: null,
+    emailVerified: false,
+    operation: 'get',
+    path: 'users/userA/domains/dom1',
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 2,
+    name: 'Unverified email user profile write must be denied',
+    actorUid: 'userA',
+    emailVerified: false,
+    operation: 'create',
+    path: 'users/userA',
+    payload: {
+      id: 'userA',
+      accountType: 'developer',
+      companyName: 'Acme Labs',
+      companyLocation: '',
+      fullName: 'Acme Labs',
+      email: 'usera@example.com',
+      role: 'developer',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 3,
+    name: 'Cross-tenant domain list query must be denied',
+    actorUid: 'userB',
+    emailVerified: true,
+    operation: 'list',
+    path: 'users/userA/domains',
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 4,
+    name: 'Identity spoofing via mismatched userId field must be denied',
+    actorUid: 'userA',
+    emailVerified: true,
+    operation: 'create',
+    path: 'users/userA/domains/dom1',
+    payload: {
+      id: 'dom1',
+      userId: 'userB',
+      domainName: 'example.com',
+      purchaseDate: '2026-01-01',
+      amountPaid: 999,
+      planYears: 1,
+      expiryDate: '2027-01-01',
+      autoRenew: true,
+      status: 'active',
+      notes: '',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 5,
+    name: 'Self-assigned admin role on user profile creation must be denied',
+    actorUid: 'userA',
+    emailVerified: true,
+    operation: 'create',
+    path: 'users/userA',
+    payload: {
+      id: 'userA',
+      accountType: 'company',
+      companyName: 'Evil Corp',
+      companyLocation: 'Mumbai',
+      fullName: 'Evil Corp',
+      email: 'evil@example.com',
+      role: 'admin',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 6,
+    name: 'Shadow ghost field injection on domain create must be denied',
+    actorUid: 'userA',
+    emailVerified: true,
+    operation: 'create',
+    path: 'users/userA/domains/dom1',
+    payload: {
+      id: 'dom1',
+      userId: 'userA',
+      domainName: 'example.com',
+      purchaseDate: '2026-01-01',
+      amountPaid: 999,
+      planYears: 1,
+      expiryDate: '2027-01-01',
+      autoRenew: true,
+      status: 'active',
+      notes: '',
+      isVerifiedOverride: true,
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 7,
+    name: 'Path ID poisoning with disallowed characters must be denied',
+    actorUid: 'userA',
+    emailVerified: true,
+    operation: 'create',
+    path: 'users/userA/domains/invalid$id!',
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 8,
+    name: 'Client-forged createdAt timestamp instead of request.time must be denied',
+    actorUid: 'userA',
+    emailVerified: true,
+    operation: 'create',
+    path: 'users/userA/domains/dom1',
+    payload: {
+      id: 'dom1',
+      userId: 'userA',
+      domainName: 'example.com',
+      purchaseDate: '2026-01-01',
+      amountPaid: 999,
+      planYears: 1,
+      expiryDate: '2027-01-01',
+      autoRenew: true,
+      status: 'active',
+      notes: '',
+      createdAt: '2020-01-01T00:00:00Z',
+      updatedAt: '2020-01-01T00:00:00Z',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 9,
+    name: 'Immutable userId mutation during update must be denied',
+    actorUid: 'userA',
+    emailVerified: true,
+    operation: 'update',
+    path: 'users/userA/domains/dom1',
+    payload: {
+      userId: 'userB',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 10,
+    name: 'Invalid planYears (value poisoning) must be denied',
+    actorUid: 'userA',
+    emailVerified: true,
+    operation: 'create',
+    path: 'users/userA/domains/dom1',
+    payload: {
+      id: 'dom1',
+      userId: 'userA',
+      domainName: 'example.com',
+      purchaseDate: '2026-01-01',
+      amountPaid: 999,
+      planYears: 10,
+      expiryDate: '2036-01-01',
+      autoRenew: true,
+      status: 'active',
+      notes: '',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 11,
+    name: 'Orphaned domain creation without parent /users/{userId} doc must be denied',
+    actorUid: 'userNoProfile',
+    emailVerified: true,
+    operation: 'create',
+    path: 'users/userNoProfile/domains/dom1',
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 12,
+    name: 'Updating details on a terminal cancelled domain must be denied',
+    actorUid: 'userA',
+    emailVerified: true,
+    operation: 'update',
+    path: 'users/userA/domains/cancelledDom',
+    payload: {
+      domainName: 'hijacked.com',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+];

@@ -1,0 +1,216 @@
+@import "tailwindcss";
+
+@theme {
+  /* Core DomainGuard Palette — defined once as the single source of truth */
+  --color-brand-green: #2e7d32;
+  --color-brand-green-hover: #246528;
+  --color-brand-blue: #0277bd;
+  --color-brand-blue-hover: #015f98;
+  --color-sand: #f5e6c8;
+  --color-sand-light: #faf1df;
+  --color-sand-deep: #e2cfa8;
+  --color-surface: #ffffff;
+  --color-ink: #1f2933;
+  --color-ink-muted: #42505d;
+
+  /* Status Colors (always paired with text label or icon) */
+  --color-status-red: #c62828;
+  --color-status-amber: #b45309;
+
+  /* Soft Semantic Surface Tints */
+  --color-green-soft: #e6f2e7;
+  --color-blue-soft: #e1f1fa;
+  --color-red-soft: #fce8e8;
+  --color-amber-soft: #fef2d6;
+
+  /* Typography */
+  --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-editorial: 'Cormorant Garamond', Georgia, serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Elevation */
+  --shadow-card: 0 12px 32px -12px rgba(31, 41, 51, 0.14), 0 2px 6px -1px rgba(31, 41, 51, 0.06);
+  --shadow-card-hover: 0 18px 38px -14px rgba(31, 41, 51, 0.2), 0 4px 10px -2px rgba(31, 41, 51, 0.08);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    font-size: 16px;
+    scroll-behavior: smooth;
+    background-color: var(--color-sand);
+    color: var(--color-ink);
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.6;
+    overflow-x: hidden;
+    background-color: var(--color-sand);
+    color: var(--color-ink);
+  }
+
+  input,
+  textarea,
+  select,
+  button {
+    font-family: inherit;
+  }
+
+  a {
+    color: inherit;
+  }
+}
+
+.font-editorial {
+  font-family: var(--font-editorial);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.text-brand-accent {
+  color: var(--color-brand-blue);
+}
+
+.text-iridescent {
+  color: var(--color-brand-green);
+}
+
+.bg-iridescent-soft {
+  background-color: var(--color-blue-soft);
+}
+
+/* Solid / nearly solid white cards (95% opacity) with a soft shadow */
+.glass-panel,
+.dg-card {
+  background-color: rgba(255, 255, 255, 0.95);
+  border: 1px solid rgba(31, 41, 51, 0.1);
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.ease-glide {
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Slow, soft organic drifting shapes in light green and blue over sand */
+@keyframes dg-drift-a {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(4vw, 3vh, 0) scale(1.08);
+  }
+}
+
+@keyframes dg-drift-b {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1.02);
+  }
+  50% {
+    transform: translate3d(-5vw, 4vh, 0) scale(0.95);
+  }
+}
+
+@keyframes dg-drift-c {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(0.98);
+  }
+  50% {
+    transform: translate3d(3vw, -4vh, 0) scale(1.07);
+  }
+}
+
+.animate-dg-drift-a {
+  animation: dg-drift-a 26s ease-in-out infinite;
+}
+
+.animate-dg-drift-b {
+  animation: dg-drift-b 32s ease-in-out infinite;
+}
+
+.animate-dg-drift-c {
+  animation: dg-drift-c 29s ease-in-out infinite;
+}
+
+@keyframes marquee-scroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.animate-marquee {
+  display: flex;
+  width: max-content;
+  animation: marquee-scroll 28s linear infinite;
+}
+
+.animate-marquee:hover {
+  animation-play-state: paused;
+}
+
+@keyframes float-gentle {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, 6px, 0);
+  }
+}
+
+.animate-scroll-cue {
+  animation: float-gentle 2.4s ease-in-out infinite;
+}
+
+@keyframes hero-letter-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-hero-rise {
+  animation: hero-letter-rise 850ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes panel-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-panel-enter {
+  animation: panel-enter 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-dg-drift-a,
+  .animate-dg-drift-b,
+  .animate-dg-drift-c,
+  .animate-marquee,
+  .animate-scroll-cue,
+  .animate-hero-rise,
+  .animate-panel-enter {
+    animation: none;
+  }
+}

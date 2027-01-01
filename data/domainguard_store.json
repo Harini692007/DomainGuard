@@ -1,0 +1,409 @@
+{
+  "companies": [
+    {
+      "id": "cmp_acme_agency",
+      "name": "Acme Digital Agency",
+      "plan": "pro",
+      "createdAt": "2026-12-21T15:32:11.356Z"
+    }
+  ],
+  "users": [
+    {
+      "id": "usr_admin_demo",
+      "companyId": "cmp_acme_agency",
+      "fullName": "Priya Sundaram",
+      "email": "admin@acmedigital.io",
+      "passwordHash": "c3fdfbd5aaa7e2e37e8002e6fcd26568:6bddad9a60ed6096309d768e76887d974ad67a7a607658bc7b294678a4cb5e0660e464b47307e795b64aabb92313551517868216627d13a582c652527c19c8d6",
+      "role": "admin",
+      "isActive": true,
+      "lastLoginAt": "2026-12-28T15:32:11.356Z",
+      "createdAt": "2026-12-21T15:32:11.356Z"
+    },
+    {
+      "id": "usr_dev_demo",
+      "companyId": "cmp_acme_agency",
+      "fullName": "Karthik Raman",
+      "email": "dev@acmedigital.io",
+      "passwordHash": "4b8b0b7ed380f94eabc04db1e4eb0ae9:9ed0d96bc620a9c7735f707f5cc050964e7e7785be43009ae6d2e350271c0085ccf600595c755714ca458f5075f7c16e4567903a2354e973df29bd1a542713da",
+      "role": "developer",
+      "isActive": true,
+      "lastLoginAt": "2026-12-28T15:32:11.356Z",
+      "createdAt": "2026-12-21T15:32:11.356Z"
+    },
+    {
+      "id": "usr_viewer_demo",
+      "companyId": "cmp_acme_agency",
+      "fullName": "Maya Chen",
+      "email": "viewer@acmedigital.io",
+      "passwordHash": "24edc15cedc06ddeb958f19e539b6976:3a4b820578228f0c032f2ec90e4c00b0f4cc434316a469815fbc4bc29d873e37c84e707b1fe430ef63b0daf1f4758f2b0b817c5e49c97074f753b39af75d8811",
+      "role": "developer",
+      "isActive": false,
+      "lastLoginAt": null,
+      "createdAt": "2026-12-21T15:32:11.356Z"
+    }
+  ],
+  "otpChallenges": [],
+  "sessions": [],
+  "knownDevices": [],
+  "domains": [
+    {
+      "id": "dom_01",
+      "companyId": "cmp_acme_agency",
+      "domainName": "meridianpay.com",
+      "registrar": "Cloudflare Registrar",
+      "registrationDate": "2021-04-12",
+      "expiryDate": "2026-12-31",
+      "autoRenew": false,
+      "status": "critical",
+      "clientGroup": "Meridian Fintech",
+      "ownerUserId": "usr_dev_demo",
+      "lookupSource": "rdap",
+      "lastSyncedAt": "2026-12-30T15:32:11.356Z",
+      "notes": "Primary checkout portal. Manual renewal approval required from finance.",
+      "createdAt": "2026-12-28T15:32:11.356Z",
+      "updatedAt": "2026-12-30T15:32:11.356Z"
+    },
+    {
+      "id": "dom_02",
+      "companyId": "cmp_acme_agency",
+      "domainName": "northstarlogistics.io",
+      "registrar": "Namecheap",
+      "registrationDate": "2022-08-20",
+      "expiryDate": "2027-01-02",
+      "autoRenew": false,
+      "status": "critical",
+      "clientGroup": "Northstar Cargo",
+      "ownerUserId": "usr_dev_demo",
+      "lookupSource": "rdap",
+      "lastSyncedAt": "2026-12-30T15:32:11.356Z",
+      "notes": "Fleet portal domain hosted on regional DNS cluster.",
+      "createdAt": "2026-12-21T15:32:11.356Z",
+      "updatedAt": "2026-12-30T15:32:11.356Z"
+    },
+    {
+      "id": "dom_03",
+      "companyId": "cmp_acme_agency",
+      "domainName": "solsticehealth.org",
+      "registrar": "GoDaddy",
+      "registrationDate": "2020-02-05",
+      "expiryDate": "2027-01-06",
+      "autoRenew": true,
+      "status": "critical",
+      "clientGroup": "Solstice Clinics",
+      "ownerUserId": "usr_dev_demo",
+      "lookupSource": "rdap",
+      "lastSyncedAt": "2026-12-30T15:32:11.356Z",
+      "notes": "Patient intake website. Auto-renew enabled on corporate card.",
+      "createdAt": "2026-12-21T15:32:11.356Z",
+      "updatedAt": "2026-12-30T15:32:11.356Z"
+    },
+    {
+      "id": "dom_04",
+      "companyId": "cmp_acme_agency",
+      "domainName": "harborstudio.co",
+      "registrar": "Porkbun",
+      "registrationDate": "2023-06-14",
+      "expiryDate": "2027-01-14",
+      "autoRenew": false,
+      "status": "expiring_soon",
+      "clientGroup": "Harbor Architecture",
+      "ownerUserId": "usr_admin_demo",
+      "lookupSource": "fallback",
+      "lastSyncedAt": "2026-12-30T15:32:11.356Z",
+      "notes": "Portfolio domain with quarterly retainer review.",
+      "createdAt": "2026-12-28T15:32:11.356Z",
+      "updatedAt": "2026-12-30T15:32:11.356Z"
+    },
+    {
+      "id": "dom_05",
+      "companyId": "cmp_acme_agency",
+      "domainName": "vervecommerce.com",
+      "registrar": "Route 53",
+      "registrationDate": "2019-11-30",
+      "expiryDate": "2027-01-28",
+      "autoRenew": true,
+      "status": "expiring_soon",
+      "clientGroup": "Verve Retail",
+      "ownerUserId": "usr_dev_demo",
+      "lookupSource": "rdap",
+      "lastSyncedAt": "2026-12-30T15:32:11.356Z",
+      "notes": "Storefront and transactional mail domain.",
+      "createdAt": "2026-12-28T15:32:11.356Z",
+      "updatedAt": "2026-12-30T15:32:11.356Z"
+    },
+    {
+      "id": "dom_06",
+      "companyId": "cmp_acme_agency",
+      "domainName": "cobaltanalytics.dev",
+      "registrar": "Cloudflare Registrar",
+      "registrationDate": "2024-01-18",
+      "expiryDate": "2027-02-26",
+      "autoRenew": true,
+      "status": "active",
+      "clientGroup": "Internal",
+      "ownerUserId": "usr_admin_demo",
+      "lookupSource": "rdap",
+      "lastSyncedAt": "2026-12-30T15:32:11.356Z",
+      "notes": "Internal telemetry and staging environments.",
+      "createdAt": "2026-12-28T15:32:11.356Z",
+      "updatedAt": "2026-12-30T15:32:11.356Z"
+    },
+    {
+      "id": "dom_07",
+      "companyId": "cmp_acme_agency",
+      "domainName": "oakridgelegal.com",
+      "registrar": "Hover",
+      "registrationDate": "2018-09-09",
+      "expiryDate": "2027-03-28",
+      "autoRenew": true,
+      "status": "active",
+      "clientGroup": "Oakridge Partners",
+      "ownerUserId": "usr_admin_demo",
+      "lookupSource": "rdap",
+      "lastSyncedAt": "2026-12-30T15:32:11.356Z",
+      "notes": "Law firm marketing site and client contact hub.",
+      "createdAt": "2026-12-28T15:32:11.356Z",
+      "updatedAt": "2026-12-30T15:32:11.356Z"
+    },
+    {
+      "id": "dom_08",
+      "companyId": "cmp_acme_agency",
+      "domainName": "lumenfield.net",
+      "registrar": "Namecheap",
+      "registrationDate": "2020-05-03",
+      "expiryDate": "2027-08-01",
+      "autoRenew": true,
+      "status": "active",
+      "clientGroup": "Lumen Energy",
+      "ownerUserId": "usr_dev_demo",
+      "lookupSource": "rdap",
+      "lastSyncedAt": "2026-12-30T15:32:11.356Z",
+      "notes": "Regional substation documentation domain.",
+      "createdAt": "2026-12-28T15:32:11.356Z",
+      "updatedAt": "2026-12-30T15:32:11.356Z"
+    },
+    {
+      "id": "dom_09",
+      "companyId": "cmp_acme_agency",
+      "domainName": "kestrelpromo.xyz",
+      "registrar": "GoDaddy",
+      "registrationDate": "2024-12-28",
+      "expiryDate": "2026-12-28",
+      "autoRenew": false,
+      "status": "expired",
+      "clientGroup": "Harbor Architecture",
+      "ownerUserId": "usr_dev_demo",
+      "lookupSource": "fallback",
+      "lastSyncedAt": "2026-12-30T15:32:11.356Z",
+      "notes": "Legacy campaign domain awaiting redemption decision.",
+      "createdAt": "2026-12-21T15:32:11.356Z",
+      "updatedAt": "2026-12-30T15:32:11.356Z"
+    }
+  ],
+  "notifications": [
+    {
+      "id": "ntf_seed_overdue",
+      "companyId": "cmp_acme_agency",
+      "userId": "usr_dev_demo",
+      "domainId": "dom_09",
+      "domainName": "kestrelpromo.xyz",
+      "type": "deadline_reminder",
+      "title": "kestrelpromo.xyz renewal reminder (7 days remaining at alert time)",
+      "message": "Assigned to Developer over 7 days ago without acknowledgement. Pending Admin escalation check.",
+      "reminderDays": 7,
+      "channel": "both",
+      "isRead": false,
+      "acknowledgedAt": null,
+      "acknowledgedBy": null,
+      "escalatedToAdmin": false,
+      "escalatedAt": null,
+      "createdAt": "2026-12-21T15:32:11.356Z"
+    },
+    {
+      "id": "ntf_seed_1d",
+      "companyId": "cmp_acme_agency",
+      "userId": "usr_admin_demo",
+      "domainId": "dom_01",
+      "domainName": "meridianpay.com",
+      "type": "deadline_reminder",
+      "title": "meridianpay.com expires in 1 day",
+      "message": "Auto-renew is disabled at Cloudflare Registrar. Confirm renewal immediately to prevent downtime.",
+      "reminderDays": 1,
+      "channel": "both",
+      "isRead": false,
+      "acknowledgedAt": null,
+      "acknowledgedBy": null,
+      "escalatedToAdmin": false,
+      "escalatedAt": null,
+      "createdAt": "2026-12-30T15:32:11.356Z"
+    },
+    {
+      "id": "ntf_seed_3d",
+      "companyId": "cmp_acme_agency",
+      "userId": "usr_dev_demo",
+      "domainId": "dom_02",
+      "domainName": "northstarlogistics.io",
+      "type": "deadline_reminder",
+      "title": "northstarlogistics.io expires in 3 days",
+      "message": "Auto-renew is disabled at Namecheap. Please review and acknowledge before escalation.",
+      "reminderDays": 3,
+      "channel": "both",
+      "isRead": false,
+      "acknowledgedAt": null,
+      "acknowledgedBy": null,
+      "escalatedToAdmin": false,
+      "escalatedAt": null,
+      "createdAt": "2026-12-28T15:32:11.356Z"
+    }
+  ],
+  "emailLogs": [
+    {
+      "id": "eml_seed_1",
+      "companyId": "cmp_acme_agency",
+      "toEmail": "admin@acmedigital.io",
+      "toName": "Priya Sundaram",
+      "subject": "[DomainGuard] Urgent: meridianpay.com expires in 1 day",
+      "body": "Hello Priya,\n\nYour domain meridianpay.com (Client: Meridian Fintech) expires in 1 day at Cloudflare Registrar. Auto-renew is currently OFF.\n\nSign in to DomainGuard to acknowledge this alert and coordinate renewal.\n\n— DomainGuard Monitoring",
+      "category": "deadline_reminder",
+      "sentAt": "2026-12-30T15:32:11.356Z"
+    },
+    {
+      "id": "eml_seed_2",
+      "companyId": "cmp_acme_agency",
+      "toEmail": "dev@acmedigital.io",
+      "toName": "Karthik Raman",
+      "subject": "[DomainGuard] Reminder: northstarlogistics.io expires in 3 days",
+      "body": "Hello Karthik,\n\nYour assigned domain northstarlogistics.io (Client: Northstar Cargo) expires in 3 days. Please acknowledge within 7 days to avoid automatic escalation to your Admin.\n\n— DomainGuard Monitoring",
+      "category": "deadline_reminder",
+      "sentAt": "2026-12-28T15:32:11.356Z"
+    }
+  ],
+  "activityLogs": [
+    {
+      "id": "act_ed5d0c8a0b7ec28d",
+      "companyId": "cmp_acme_agency",
+      "userId": "usr_admin_demo",
+      "actorName": "Priya Sundaram",
+      "action": "auth.password_failed",
+      "details": "Failed password attempt for admin@acmedigital.io.",
+      "deviceLabel": "Browser on Desktop",
+      "ipAddress": "127.0.0.1",
+      "createdAt": "2026-12-31T00:35:35.126Z"
+    },
+    {
+      "id": "act_ba4f18618990fdbb",
+      "companyId": "cmp_acme_agency",
+      "userId": "usr_admin_demo",
+      "actorName": "Priya Sundaram",
+      "action": "auth.password_failed",
+      "details": "Failed password attempt for admin@acmedigital.io.",
+      "deviceLabel": "Browser on Desktop",
+      "ipAddress": "127.0.0.1",
+      "createdAt": "2026-12-30T16:53:16.078Z"
+    },
+    {
+      "id": "act_seed_1",
+      "companyId": "cmp_acme_agency",
+      "userId": "usr_admin_demo",
+      "actorName": "Priya Sundaram",
+      "action": "domain.synced",
+      "details": "Completed scheduled RDAP expiry sync across 9 domains.",
+      "deviceLabel": "DomainGuard Scheduler",
+      "ipAddress": "system",
+      "createdAt": "2026-12-30T15:32:11.356Z"
+    },
+    {
+      "id": "act_seed_2",
+      "companyId": "cmp_acme_agency",
+      "userId": "usr_dev_demo",
+      "actorName": "Karthik Raman",
+      "action": "domain.updated",
+      "details": "Updated asset notes for northstarlogistics.io (no credentials stored).",
+      "deviceLabel": "Chrome on macOS",
+      "ipAddress": "10.0.4.18",
+      "createdAt": "2026-12-28T15:32:11.356Z"
+    }
+  ],
+  "settings": [
+    {
+      "companyId": "cmp_acme_agency",
+      "emailEnabled": true,
+      "inAppEnabled": true,
+      "weeklySummaryEnabled": true,
+      "maintenanceMode": false,
+      "escalationDays": 7,
+      "securityAlertsLockedOn": true,
+      "updatedAt": "2026-12-30T15:32:11.356Z"
+    }
+  ],
+  "inquiries": [
+    {
+      "id": "inq_86000c8971b1e179",
+      "question": "How does OTP login work?",
+      "email": "visitor@unspecified",
+      "answer": "DomainGuard supports two roles: Company Admin and Developer. Sign in uses password verification followed by a real 6-digit email OTP expiring in 5 minutes.",
+      "createdAt": "2026-12-30T16:53:15.976Z"
+    },
+    {
+      "id": "inq_df95c7f9dadb69ce",
+      "question": "How does OTP security work?",
+      "email": "visitor@unspecified",
+      "answer": "Passwords use salted scrypt hashing, and 6-digit OTPs are SHA-256 hashed, expire in 5 minutes, and lock after 5 wrong attempts. New device logins always trigger a security alert.",
+      "createdAt": "2026-12-30T15:32:18.014Z"
+    }
+  ],
+  "developerInvites": [],
+  "developerProfiles": [
+    {
+      "id": "dev_seed_01",
+      "fullName": "Karthik Raman",
+      "email": "karthik.raman@buildcraft.dev",
+      "phone": "+91 98401 44210",
+      "skills": "React, TypeScript, Node.js, FastAPI, DNS Automation",
+      "experience": "6 years — Full-stack platforms & domain reliability tooling",
+      "portfolioUrl": "https://github.com/karthikraman-dev",
+      "createdAt": "2026-12-30T16:52:42.478Z",
+      "updatedAt": "2026-12-30T16:52:42.478Z"
+    },
+    {
+      "id": "dev_seed_02",
+      "fullName": "Ananya Subramanian",
+      "email": "ananya@cloudmesh.io",
+      "phone": "+91 99620 88104",
+      "skills": "Python, FastAPI, MySQL, AWS Route 53, Security Auditing",
+      "experience": "5 years — Infrastructure security & automated monitoring",
+      "portfolioUrl": "https://ananyasub.dev",
+      "createdAt": "2026-12-30T16:52:42.478Z",
+      "updatedAt": "2026-12-30T16:52:42.478Z"
+    }
+  ],
+  "companyProfiles": [
+    {
+      "id": "cmp_dir_01",
+      "companyName": "Acme Digital Agency",
+      "companyEmail": "hello@acmedigital.io",
+      "website": "https://acmedigital.io",
+      "industry": "Digital Agency",
+      "companySize": "51–200",
+      "location": "Chennai, India",
+      "description": "Web engineering and brand studio managing client domains, SSL renewals, and DNS migrations.",
+      "contactName": "Priya Sundaram",
+      "createdAt": "2026-12-30T16:52:42.478Z",
+      "updatedAt": "2026-12-30T16:52:42.478Z"
+    },
+    {
+      "id": "cmp_dir_02",
+      "companyName": "Meridian Fintech",
+      "companyEmail": "infra@meridianpay.com",
+      "website": "https://meridianpay.com",
+      "industry": "Financial Technology",
+      "companySize": "201–500",
+      "location": "Bengaluru, India",
+      "description": "Payment infrastructure company prioritizing zero-downtime domain governance and strict access controls.",
+      "contactName": "Rohan Mehta",
+      "createdAt": "2026-12-30T16:52:42.478Z",
+      "updatedAt": "2026-12-30T16:52:42.478Z"
+    }
+  ],
+  "pendingSignups": []
+}

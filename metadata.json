@@ -1,0 +1,6 @@
+{
+  "name": "DomainGuard",
+  "description": "Intelligent domain management and expiry monitoring platform with OTP login security, role-based access, automated alerts, and RDAP/WHOIS lookups.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
