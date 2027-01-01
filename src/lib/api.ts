@@ -14,6 +14,8 @@ import type {
 } from '../types/domainguard';
 import { getGmailAccessToken } from './gmailAuth';
 
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+
 // Auth token stays strictly in JS memory (never persisted to localStorage/sessionStorage).
 let memoryToken: string | null = null;
 let sessionDeviceId: string | null = null;
@@ -56,12 +58,22 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const method = (init.method || 'GET').toUpperCase();
   const isIdempotent = method === 'GET' || method === 'HEAD';
   try {
-    res = await fetch(path, { ...init, headers, credentials: 'same-origin', cache: 'no-store' });
+    res = await fetch(`${API_BASE_URL}${path}`, {
+      ...init,
+      headers,
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
   } catch {
     if (isIdempotent) {
       await new Promise((resolve) => setTimeout(resolve, 700));
       try {
-        res = await fetch(path, { ...init, headers, credentials: 'same-origin', cache: 'no-store' });
+        res = await fetch(`${API_BASE_URL}${path}`, {
+          ...init,
+          headers,
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
       } catch {
         const err = new Error(
           'Could not reach the DomainGuard server. Please refresh the page and try again.',

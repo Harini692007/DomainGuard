@@ -126,6 +126,12 @@ interface AuthedRequest extends Request {
 }
 
 const PORT = Number(process.env.PORT || 3000);
+const CORS_ALLOWED_ORIGINS = new Set(
+  (process.env.CORS_ALLOWED_ORIGINS || 'https://harini692007.github.io')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean),
+);
 const OTP_TTL_MS = 5 * 60 * 1000;
 const OTP_RESEND_COOLDOWN_MS = 30 * 1000;
 const OTP_MAX_ATTEMPTS = 5;
@@ -1579,6 +1585,25 @@ function parseDomainPayload(body: Record<string, unknown>): {
 async function startServer() {
   const app = express();
   app.set('trust proxy', true);
+  app.use((req, res, next) => {
+    const origin = req.get('Origin');
+    res.setHeader('Vary', 'Origin');
+
+    if (origin && CORS_ALLOWED_ORIGINS.has(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Authorization, Content-Type, x-device-id, x-gmail-access-token',
+      );
+    }
+
+    if (req.method === 'OPTIONS') {
+      res.sendStatus(origin && CORS_ALLOWED_ORIGINS.has(origin) ? 204 : 403);
+      return;
+    }
+    next();
+  });
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/health', (_req, res) => {
