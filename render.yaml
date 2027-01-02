@@ -3,7 +3,7 @@ services:
     name: domainguard
     runtime: node
     plan: free
-    buildCommand: npm install --no-audit --no-fund --include=dev && npm run build
+    buildCommand: npm ci --no-audit --no-fund --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
