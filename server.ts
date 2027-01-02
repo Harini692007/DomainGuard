@@ -1607,6 +1607,7 @@ async function startServer() {
     [
       process.env.APP_URL || '',
       ...(process.env.ALLOWED_ORIGINS || '').split(','),
+      ...(process.env.CORS_ALLOWED_ORIGINS || '').split(','),
     ]
       .map((origin) => origin.trim().replace(/\/+$/, ''))
       .filter(Boolean),
