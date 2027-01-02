@@ -1,0 +1,20 @@
+{
+  "firestore": {
+    "database": "ai-studio-domainguard-e23a41d3-bc91-4e7d-bdf9-f85d703b79ac",
+    "rules": "firestore.rules"
+  },
+  "hosting": {
+    "public": "dist",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  }
+}

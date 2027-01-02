@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertOctagon,
+  AlertTriangle,
   ArrowLeft,
   Bell,
   CheckCircle2,
@@ -11,12 +12,13 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  RefreshCw,
   Settings,
   X,
 } from 'lucide-react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import { api, setAuthToken } from '../lib/api';
-import { auth } from '../lib/firebase';
+import { auth, FIRESTORE_UPGRADE_URL } from '../lib/firebase';
 import { syncWorkspaceToFirestore } from '../lib/firestoreSync';
 import { DomainsView } from './DomainsView';
 import { NotificationsView } from './NotificationsView';
@@ -84,11 +86,12 @@ export function DashboardShell({
   >([]);
   const [settings, setSettings] = useState<NotificationSettings | null>(null);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(() => auth.currentUser);
-  const [firestoreError, setFirestoreError] = useState<Error | null>(null);
-
-  if (firestoreError) {
-    throw firestoreError;
-  }
+  const [firestoreWarning, setFirestoreWarning] = useState<{
+    message: string;
+    isQuotaExceeded: boolean;
+  } | null>(null);
+  const [syncSeq, setSyncSeq] = useState(0);
+  const syncInFlightRef = useRef(false);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
@@ -126,22 +129,48 @@ export function DashboardShell({
   }, [refreshAll]);
 
   useEffect(() => {
-    if (loading || !firebaseUser?.emailVerified) return;
+    if (loading || !firebaseUser?.emailVerified || syncInFlightRef.current) return;
     let cancelled = false;
+    syncInFlightRef.current = true;
     void syncWorkspaceToFirestore({
       user,
       domains,
       notifications,
       settings,
-    }).catch((err) => {
-      if (!cancelled) {
-        setFirestoreError(err instanceof Error ? err : new Error(String(err)));
-      }
-    });
+    })
+      .then(() => {
+        if (!cancelled) {
+          setFirestoreWarning(null);
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        let parsedMsg = rawMsg;
+        try {
+          const parsed = JSON.parse(rawMsg) as { error?: string };
+          if (parsed && typeof parsed.error === 'string') {
+            parsedMsg = parsed.error;
+          }
+        } catch {
+          // Keep raw message
+        }
+        const isQuota =
+          /quota exceeded|resource-exhausted|free daily/i.test(parsedMsg);
+        setFirestoreWarning({
+          message: isQuota
+            ? 'Firestore daily free-tier quota was reached. Your domains remain safely stored in the DomainGuard database, and Firestore quota resets at midnight Pacific.'
+            : `Cloud Firestore sync paused (${parsedMsg}). Your domains remain saved in the DomainGuard database.`,
+          isQuotaExceeded: isQuota,
+        });
+      })
+      .finally(() => {
+        syncInFlightRef.current = false;
+      });
     return () => {
       cancelled = true;
     };
-  }, [loading, firebaseUser, user, domains, notifications, settings]);
+  }, [loading, firebaseUser, user, domains, notifications, settings, syncSeq]);
 
   const handleLogout = async () => {
     try {
@@ -374,6 +403,53 @@ export function DashboardShell({
         </header>
 
         <main className="mx-auto w-full max-w-[1220px] flex-1 px-5 py-8 md:px-8 animate-panel-enter">
+          {firestoreWarning && (
+            <div
+              role="status"
+              className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-status-amber/40 bg-amber-50/90 px-4 py-3 text-[15px] text-ink"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-status-amber" />
+                <div>
+                  <span>{firestoreWarning.message}</span>
+                  {firestoreWarning.isQuotaExceeded && (
+                    <span className="ml-2">
+                      <a
+                        href={FIRESTORE_UPGRADE_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-semibold text-brand-blue underline"
+                      >
+                        View Firestore database quota
+                      </a>
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFirestoreWarning(null);
+                    setSyncSeq((s) => s + 1);
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-ink/20 bg-surface px-3 py-1.5 text-[14px] font-semibold text-ink hover:bg-sand"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Retry sync
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFirestoreWarning(null)}
+                  aria-label="Dismiss sync notice"
+                  className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-ink-muted hover:bg-sand hover:text-ink"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
           {loading ? (
             <GlassLoadingSkeleton rows={3} />
           ) : loadError ? (

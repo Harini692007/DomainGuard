@@ -1,15 +1,21 @@
 import {
   collection,
-  deleteDoc,
   doc,
+  documentId,
   getDoc,
   getDocs,
   limit,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
+  startAfter,
   updateDoc,
   where,
+  writeBatch,
+  type DocumentData,
+  type QueryDocumentSnapshot,
+  type QuerySnapshot,
 } from 'firebase/firestore';
 import type {
   DomainRecord,
@@ -33,6 +39,43 @@ const MAX_NOTES_LEN = 500;
 const MAX_TITLE_LEN = 160;
 const MAX_MESSAGE_LEN = 1000;
 
+const READ_PAGE_SIZE = 250;
+const WRITE_BATCH_SIZE = 400;
+
+type BatchOp =
+  | { type: 'set'; docId: string; digest: string; data: Record<string, unknown> }
+  | { type: 'update'; docId: string; digest: string; data: Record<string, unknown> }
+  | { type: 'delete'; docId: string };
+
+interface UserSyncCache {
+  profileEnsured: boolean;
+  profileDigest: string | null;
+  settingsDigest: string | null;
+  domainsHydrated: boolean;
+  domains: Map<string, { digest: string; status: string }>;
+  notificationsHydrated: boolean;
+  notifications: Map<string, { digest: string }>;
+}
+
+const sessionSyncCache = new Map<string, UserSyncCache>();
+
+function getOrCreateCache(uid: string): UserSyncCache {
+  let cache = sessionSyncCache.get(uid);
+  if (!cache) {
+    cache = {
+      profileEnsured: false,
+      profileDigest: null,
+      settingsDigest: null,
+      domainsHydrated: false,
+      domains: new Map(),
+      notificationsHydrated: false,
+      notifications: new Map(),
+    };
+    sessionSyncCache.set(uid, cache);
+  }
+  return cache;
+}
+
 function sanitizeId(raw: string): string {
   const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, MAX_ID_LEN);
   return cleaned && ID_REGEX.test(cleaned) ? cleaned : 'item';
@@ -49,14 +92,121 @@ function getVerifiedUid(): string | null {
   return current.uid;
 }
 
-async function ensureUserProfile(uid: string, user: SafeUser): Promise<void> {
-  const path = `users/${uid}`;
-  const ref = doc(db, 'users', uid);
+function domainDigest(data: {
+  domainName: string;
+  purchaseDate: string;
+  amountPaid: number;
+  planYears: number;
+  expiryDate: string;
+  autoRenew: boolean;
+  status: string;
+  notes: string;
+}): string {
+  return JSON.stringify([
+    data.domainName,
+    data.purchaseDate,
+    data.amountPaid,
+    data.planYears,
+    data.expiryDate,
+    data.autoRenew,
+    data.status,
+    data.notes,
+  ]);
+}
 
+function notificationDigest(isRead: boolean): string {
+  return isRead ? '1' : '0';
+}
+
+async function fetchAllOwnedDocs(
+  uid: string,
+  subcollection: 'domains' | 'notifications',
+): Promise<Map<string, Record<string, unknown>>> {
+  const collectionPath = `users/${uid}/${subcollection}`;
+  const result = new Map<string, Record<string, unknown>>();
+  let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+  const colRef = collection(db, 'users', uid, subcollection);
+
+  while (true) {
+    let snap: QuerySnapshot<DocumentData>;
+    try {
+      const q = cursor
+        ? query(
+            colRef,
+            where('userId', '==', uid),
+            orderBy(documentId()),
+            startAfter(cursor),
+            limit(READ_PAGE_SIZE),
+          )
+        : query(
+            colRef,
+            where('userId', '==', uid),
+            orderBy(documentId()),
+            limit(READ_PAGE_SIZE),
+          );
+      snap = await getDocs(q);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, collectionPath);
+    }
+
+    for (const d of snap.docs) {
+      result.set(d.id, d.data());
+    }
+
+    if (snap.docs.length < READ_PAGE_SIZE) {
+      break;
+    }
+    cursor = snap.docs[snap.docs.length - 1];
+  }
+
+  return result;
+}
+
+async function commitBatchedOps(
+  uid: string,
+  subcollection: 'domains' | 'notifications',
+  ops: BatchOp[],
+  onBatchCommitted: (chunk: BatchOp[]) => void,
+): Promise<void> {
+  if (ops.length === 0) return;
+  const collectionPath = `users/${uid}/${subcollection}`;
+
+  for (let i = 0; i < ops.length; i += WRITE_BATCH_SIZE) {
+    const chunk = ops.slice(i, i + WRITE_BATCH_SIZE);
+    const batch = writeBatch(db);
+    for (const op of chunk) {
+      const docRef = doc(db, 'users', uid, subcollection, op.docId);
+      if (op.type === 'set') {
+        batch.set(docRef, op.data);
+      } else if (op.type === 'update') {
+        batch.update(docRef, op.data);
+      } else {
+        batch.delete(docRef);
+      }
+    }
+
+    try {
+      await batch.commit();
+      onBatchCommitted(chunk);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, collectionPath);
+    }
+  }
+}
+
+async function ensureUserProfile(uid: string, user: SafeUser, cache: UserSyncCache): Promise<void> {
   const companyName = clampString(user.companyName || 'DomainGuard Workspace', MAX_COMPANY_LEN) || 'DomainGuard Workspace';
   const companyLocation = clampString(user.companyLocation || '', MAX_COMPANY_LEN);
   const fullName = clampString(user.fullName || companyName, MAX_COMPANY_LEN) || companyName;
   const accountType = user.accountType === 'company' ? 'company' : 'developer';
+  const nextDigest = JSON.stringify([accountType, companyName, companyLocation, fullName]);
+
+  if (cache.profileEnsured && cache.profileDigest === nextDigest) {
+    return;
+  }
+
+  const path = `users/${uid}`;
+  const ref = doc(db, 'users', uid);
   const rawEmail = clampString(auth.currentUser?.email || user.email || '', MAX_EMAIL_LEN);
   const email = EMAIL_REGEX.test(rawEmail) ? rawEmail : 'user@domainguard.local';
 
@@ -80,6 +230,8 @@ async function ensureUserProfile(uid: string, user: SafeUser): Promise<void> {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      cache.profileEnsured = true;
+      cache.profileDigest = nextDigest;
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, path);
     }
@@ -105,10 +257,25 @@ async function ensureUserProfile(uid: string, user: SafeUser): Promise<void> {
       handleFirestoreError(error, OperationType.UPDATE, path);
     }
   }
+
+  cache.profileEnsured = true;
+  cache.profileDigest = nextDigest;
 }
 
-async function syncSettings(uid: string, settings: NotificationSettings | null): Promise<void> {
+async function syncSettings(
+  uid: string,
+  settings: NotificationSettings | null,
+  cache: UserSyncCache,
+): Promise<void> {
   if (!settings) return;
+  const emailEnabled = Boolean(settings.emailEnabled);
+  const inAppEnabled = Boolean(settings.inAppEnabled);
+  const nextDigest = `${emailEnabled ? 1 : 0}:${inAppEnabled ? 1 : 0}`;
+
+  if (cache.settingsDigest === nextDigest) {
+    return;
+  }
+
   const path = `users/${uid}/settings/preferences`;
   const ref = doc(db, 'users', uid, 'settings', 'preferences');
 
@@ -119,9 +286,6 @@ async function syncSettings(uid: string, settings: NotificationSettings | null):
     handleFirestoreError(error, OperationType.GET, path);
   }
 
-  const emailEnabled = Boolean(settings.emailEnabled);
-  const inAppEnabled = Boolean(settings.inAppEnabled);
-
   if (!snap.exists()) {
     try {
       await setDoc(ref, {
@@ -131,6 +295,7 @@ async function syncSettings(uid: string, settings: NotificationSettings | null):
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      cache.settingsDigest = nextDigest;
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, path);
     }
@@ -149,29 +314,40 @@ async function syncSettings(uid: string, settings: NotificationSettings | null):
       handleFirestoreError(error, OperationType.UPDATE, path);
     }
   }
+  cache.settingsDigest = nextDigest;
 }
 
-async function syncDomains(uid: string, domains: DomainRecord[]): Promise<void> {
-  const collectionPath = `users/${uid}/domains`;
-  let existingSnap;
-  try {
-    const q = query(
-      collection(db, 'users', uid, 'domains'),
-      where('userId', '==', uid),
-      limit(100),
-    );
-    existingSnap = await getDocs(q);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, collectionPath);
+async function syncDomains(
+  uid: string,
+  domains: DomainRecord[],
+  cache: UserSyncCache,
+): Promise<void> {
+  if (!cache.domainsHydrated) {
+    const existingById = await fetchAllOwnedDocs(uid, 'domains');
+    cache.domains.clear();
+    for (const [docId, prev] of existingById.entries()) {
+      cache.domains.set(docId, {
+        digest: domainDigest({
+          domainName: String(prev.domainName || ''),
+          purchaseDate: String(prev.purchaseDate || ''),
+          amountPaid: Number(prev.amountPaid) || 0,
+          planYears: Number(prev.planYears) || 1,
+          expiryDate: String(prev.expiryDate || ''),
+          autoRenew: Boolean(prev.autoRenew),
+          status: String(prev.status || 'active'),
+          notes: String(prev.notes || ''),
+        }),
+        status: String(prev.status || 'active'),
+      });
+    }
+    cache.domainsHydrated = true;
   }
 
-  const existingById = new Map<string, Record<string, unknown>>();
-  for (const d of existingSnap.docs) {
-    existingById.set(d.id, d.data());
-  }
-
+  const ops: BatchOp[] = [];
   const activeIds = new Set<string>();
-  for (const domain of domains.slice(0, 100)) {
+  const statusById = new Map<string, string>();
+
+  for (const domain of domains) {
     const domainId = sanitizeId(domain.id);
     const domainName = clampString(domain.domainName.toLowerCase(), MAX_DOMAIN_LEN);
     if (!DOMAIN_REGEX.test(domainName)) continue;
@@ -181,13 +357,26 @@ async function syncDomains(uid: string, domains: DomainRecord[]): Promise<void> 
     activeIds.add(domainId);
     const amountPaid = Math.min(Math.max(Number(domain.amountPaid) || 0, 0), 100000000);
     const notes = clampString(domain.notes || '', MAX_NOTES_LEN);
-    const docPath = `${collectionPath}/${domainId}`;
-    const docRef = doc(db, 'users', uid, 'domains', domainId);
-    const prev = existingById.get(domainId);
+    const autoRenew = Boolean(domain.autoRenew);
+    const digest = domainDigest({
+      domainName,
+      purchaseDate: domain.purchaseDate,
+      amountPaid,
+      planYears: domain.planYears,
+      expiryDate: domain.expiryDate,
+      autoRenew,
+      status: domain.status,
+      notes,
+    });
+    statusById.set(domainId, domain.status);
 
+    const prev = cache.domains.get(domainId);
     if (!prev) {
-      try {
-        await setDoc(docRef, {
+      ops.push({
+        type: 'set',
+        docId: domainId,
+        digest,
+        data: {
           id: domainId,
           userId: uid,
           domainName,
@@ -195,89 +384,88 @@ async function syncDomains(uid: string, domains: DomainRecord[]): Promise<void> 
           amountPaid,
           planYears: domain.planYears,
           expiryDate: domain.expiryDate,
-          autoRenew: Boolean(domain.autoRenew),
+          autoRenew,
           status: domain.status,
           notes,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
-        });
-      } catch (error) {
-        handleFirestoreError(error, OperationType.CREATE, docPath);
-      }
+        },
+      });
       continue;
     }
 
-    const changed =
-      prev.domainName !== domainName ||
-      prev.purchaseDate !== domain.purchaseDate ||
-      prev.amountPaid !== amountPaid ||
-      prev.planYears !== domain.planYears ||
-      prev.expiryDate !== domain.expiryDate ||
-      prev.autoRenew !== Boolean(domain.autoRenew) ||
-      prev.status !== domain.status ||
-      prev.notes !== notes;
+    if (prev.digest === digest) continue;
 
-    if (!changed) continue;
-
-    try {
-      if (prev.status === 'cancelled') {
-        if (prev.autoRenew !== Boolean(domain.autoRenew) || prev.status !== domain.status) {
-          await updateDoc(docRef, {
-            autoRenew: Boolean(domain.autoRenew),
-            status: domain.status,
-            updatedAt: serverTimestamp(),
-          });
-        }
-      } else {
-        await updateDoc(docRef, {
+    if (prev.status === 'cancelled') {
+      ops.push({
+        type: 'update',
+        docId: domainId,
+        digest,
+        data: {
+          autoRenew,
+          status: domain.status,
+          updatedAt: serverTimestamp(),
+        },
+      });
+    } else {
+      ops.push({
+        type: 'update',
+        docId: domainId,
+        digest,
+        data: {
           domainName,
           purchaseDate: domain.purchaseDate,
           amountPaid,
           planYears: domain.planYears,
           expiryDate: domain.expiryDate,
-          autoRenew: Boolean(domain.autoRenew),
+          autoRenew,
           status: domain.status,
           notes,
           updatedAt: serverTimestamp(),
+        },
+      });
+    }
+  }
+
+  for (const staleId of cache.domains.keys()) {
+    if (!activeIds.has(staleId)) {
+      ops.push({ type: 'delete', docId: staleId });
+    }
+  }
+
+  await commitBatchedOps(uid, 'domains', ops, (chunk) => {
+    for (const op of chunk) {
+      if (op.type === 'delete') {
+        cache.domains.delete(op.docId);
+      } else {
+        cache.domains.set(op.docId, {
+          digest: op.digest,
+          status: statusById.get(op.docId) || 'active',
         });
       }
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, docPath);
     }
-  }
-
-  for (const staleId of existingById.keys()) {
-    if (!activeIds.has(staleId)) {
-      const docPath = `${collectionPath}/${staleId}`;
-      try {
-        await deleteDoc(doc(db, 'users', uid, 'domains', staleId));
-      } catch (error) {
-        handleFirestoreError(error, OperationType.DELETE, docPath);
-      }
-    }
-  }
+  });
 }
 
-async function syncNotifications(uid: string, notifications: NotificationItem[]): Promise<void> {
-  const collectionPath = `users/${uid}/notifications`;
-  let existingSnap;
-  try {
-    const q = query(
-      collection(db, 'users', uid, 'notifications'),
-      where('userId', '==', uid),
-      limit(100),
-    );
-    existingSnap = await getDocs(q);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, collectionPath);
+async function syncNotifications(
+  uid: string,
+  notifications: NotificationItem[],
+  cache: UserSyncCache,
+): Promise<void> {
+  if (!cache.notificationsHydrated) {
+    const existingById = await fetchAllOwnedDocs(uid, 'notifications');
+    cache.notifications.clear();
+    for (const [docId, prev] of existingById.entries()) {
+      cache.notifications.set(docId, {
+        digest: notificationDigest(Boolean(prev.isRead)),
+      });
+    }
+    cache.notificationsHydrated = true;
   }
 
-  const existingById = new Map<string, Record<string, unknown>>();
-  for (const n of existingSnap.docs) {
-    existingById.set(n.id, n.data());
-  }
+  const ops: BatchOp[] = [];
 
-  for (const item of notifications.slice(0, 100)) {
+  for (const item of notifications) {
     const notifId = sanitizeId(item.id);
     const title = clampString(item.title || 'Notification', MAX_TITLE_LEN) || 'Notification';
     const message = clampString(item.message || 'Update', MAX_MESSAGE_LEN) || 'Update';
@@ -287,14 +475,16 @@ async function syncNotifications(uid: string, notifications: NotificationItem[])
       item.reminderDays !== null && [30, 7, 1, 0].includes(item.reminderDays)
         ? item.reminderDays
         : null;
+    const isRead = Boolean(item.isRead);
+    const digest = notificationDigest(isRead);
 
-    const docPath = `${collectionPath}/${notifId}`;
-    const docRef = doc(db, 'users', uid, 'notifications', notifId);
-    const prev = existingById.get(notifId);
-
+    const prev = cache.notifications.get(notifId);
     if (!prev) {
-      try {
-        await setDoc(docRef, {
+      ops.push({
+        type: 'set',
+        docId: notifId,
+        digest,
+        data: {
           id: notifId,
           userId: uid,
           domainId,
@@ -304,27 +494,34 @@ async function syncNotifications(uid: string, notifications: NotificationItem[])
           message,
           reminderDays,
           channel: item.channel,
-          isRead: Boolean(item.isRead),
+          isRead,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
-        });
-      } catch (error) {
-        handleFirestoreError(error, OperationType.CREATE, docPath);
-      }
+        },
+      });
       continue;
     }
 
-    if (prev.isRead !== Boolean(item.isRead)) {
-      try {
-        await updateDoc(docRef, {
-          isRead: Boolean(item.isRead),
+    if (prev.digest !== digest) {
+      ops.push({
+        type: 'update',
+        docId: notifId,
+        digest,
+        data: {
+          isRead,
           updatedAt: serverTimestamp(),
-        });
-      } catch (error) {
-        handleFirestoreError(error, OperationType.UPDATE, docPath);
-      }
+        },
+      });
     }
   }
+
+  await commitBatchedOps(uid, 'notifications', ops, (chunk) => {
+    for (const op of chunk) {
+      if (op.type !== 'delete') {
+        cache.notifications.set(op.docId, { digest: op.digest });
+      }
+    }
+  });
 }
 
 export async function syncWorkspaceToFirestore(payload: {
@@ -336,11 +533,12 @@ export async function syncWorkspaceToFirestore(payload: {
   const uid = getVerifiedUid();
   if (!uid) return false;
 
-  await ensureUserProfile(uid, payload.user);
+  const cache = getOrCreateCache(uid);
+  await ensureUserProfile(uid, payload.user, cache);
   await Promise.all([
-    syncSettings(uid, payload.settings),
-    syncDomains(uid, payload.domains),
-    syncNotifications(uid, payload.notifications),
+    syncSettings(uid, payload.settings, cache),
+    syncDomains(uid, payload.domains, cache),
+    syncNotifications(uid, payload.notifications, cache),
   ]);
   return true;
 }

@@ -14,7 +14,19 @@ import type {
 } from '../types/domainguard';
 import { getGmailAccessToken } from './gmailAuth';
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+// Optional backend base URL for separate frontend hosting (e.g. Firebase Hosting).
+// Leave empty for same-origin hosting (AI Studio preview / combined Express server).
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+
+export function getApiBaseUrl(): string {
+  return API_BASE_URL;
+}
+
+export function resolveApiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  const normalized = path.startsWith('/') ? path : `/${path}`;
+  return API_BASE_URL ? `${API_BASE_URL}${normalized}` : normalized;
+}
 
 // Auth token stays strictly in JS memory (never persisted to localStorage/sessionStorage).
 let memoryToken: string | null = null;
@@ -54,26 +66,19 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set('x-gmail-access-token', gmailToken);
   }
 
+  const requestUrl = resolveApiUrl(path);
+  const credentials: RequestCredentials = API_BASE_URL ? 'include' : 'same-origin';
+
   let res: Response;
   const method = (init.method || 'GET').toUpperCase();
   const isIdempotent = method === 'GET' || method === 'HEAD';
   try {
-    res = await fetch(`${API_BASE_URL}${path}`, {
-      ...init,
-      headers,
-      credentials: 'same-origin',
-      cache: 'no-store',
-    });
+    res = await fetch(requestUrl, { ...init, headers, credentials, cache: 'no-store' });
   } catch {
     if (isIdempotent) {
       await new Promise((resolve) => setTimeout(resolve, 700));
       try {
-        res = await fetch(`${API_BASE_URL}${path}`, {
-          ...init,
-          headers,
-          credentials: 'same-origin',
-          cache: 'no-store',
-        });
+        res = await fetch(requestUrl, { ...init, headers, credentials, cache: 'no-store' });
       } catch {
         const err = new Error(
           'Could not reach the DomainGuard server. Please refresh the page and try again.',
@@ -165,6 +170,27 @@ export const api = {
     apiRequest<{ domain: DomainRecord }>('/api/domains', {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+
+  bulkCreateDomains: (
+    domains: Array<{
+      domainName: string;
+      purchaseDate: string;
+      amountPaid: number;
+      planYears: PlanYears;
+      autoRenew?: boolean;
+      notes?: string;
+    }>,
+  ) =>
+    apiRequest<{
+      createdCount: number;
+      skippedCount: number;
+      errors: Array<{ index: number; domainName: string; error: string }>;
+      domains: DomainRecord[];
+      message?: string;
+    }>('/api/domains/bulk', {
+      method: 'POST',
+      body: JSON.stringify({ domains }),
     }),
 
   updateDomain: (

@@ -1,14 +1,17 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertOctagon,
   Ban,
   CalendarDays,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
   Pencil,
   Plus,
   Search,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import { api } from '../lib/api';
@@ -18,6 +21,7 @@ import {
   INPUT_CLASS,
   OutlineButton,
   PrimaryButton,
+  SecondaryButton,
   StatusMessage,
 } from './DesignPrimitives';
 import { ConfirmActionModal } from './ConfirmActionModal';
@@ -101,9 +105,12 @@ function formatDaysLabel(days: number, status: DomainRecord['status']) {
   return { text: `Safe · ${days}d left`, tone: 'text-brand-green', icon: CheckCircle2 };
 }
 
+const PAGE_SIZE = 50;
+
 export function DomainsView({ domains, onRefresh }: DomainsViewProps) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<DomainFilter>('all');
+  const [page, setPage] = useState(1);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingDomain, setEditingDomain] = useState<DomainRecord | null>(null);
@@ -112,7 +119,17 @@ export function DomainsView({ domains, onRefresh }: DomainsViewProps) {
   const [amountPaid, setAmountPaid] = useState('');
   const [planYears, setPlanYears] = useState<PlanYears>(1);
   const [autoRenew, setAutoRenew] = useState(true);
+  const [notes, setNotes] = useState('');
   const [fieldErrors, setFieldErrors] = useState<DomainFormErrors>({});
+
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkText, setBulkText] = useState('');
+  const [bulkPurchaseDate, setBulkPurchaseDate] = useState(todayDateInput);
+  const [bulkAmountPaid, setBulkAmountPaid] = useState('999');
+  const [bulkPlanYears, setBulkPlanYears] = useState<PlanYears>(1);
+  const [bulkAutoRenew, setBulkAutoRenew] = useState(true);
+  const [bulkImporting, setBulkImporting] = useState(false);
+  const [bulkError, setBulkError] = useState<string | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -131,10 +148,28 @@ export function DomainsView({ domains, onRefresh }: DomainsViewProps) {
       return (
         d.domainName.toLowerCase().includes(q) ||
         d.purchaseDate.includes(q) ||
-        d.expiryDate.includes(q)
+        d.expiryDate.includes(q) ||
+        (d.notes && d.notes.toLowerCase().includes(q))
       );
     });
   }, [domains, search, filter]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, filter]);
+
+  useEffect(() => {
+    if (page > totalPages) {
+      setPage(totalPages);
+    }
+  }, [page, totalPages]);
+
+  const pagedDomains = useMemo(() => {
+    const start = (page - 1) * PAGE_SIZE;
+    return filtered.slice(start, start + PAGE_SIZE);
+  }, [filtered, page]);
 
   const previewExpiry = useMemo(
     () => calculateExpiryDate(purchaseDate, planYears),
@@ -145,6 +180,76 @@ export function DomainsView({ domains, onRefresh }: DomainsViewProps) {
     [previewExpiry],
   );
 
+  const parsedBulkPreview = useMemo(() => {
+    const lines = bulkText
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const items: Array<{
+      domainName: string;
+      purchaseDate: string;
+      amountPaid: number;
+      planYears: PlanYears;
+      autoRenew: boolean;
+      notes: string;
+    }> = [];
+    const seen = new Set<string>();
+    const invalidLines: string[] = [];
+
+    const defaultAmount = Number(bulkAmountPaid);
+    const safeDefaultAmount = Number.isFinite(defaultAmount) && defaultAmount >= 0 ? defaultAmount : 0;
+
+    for (const line of lines) {
+      const parts = line.includes('\t')
+        ? line.split('\t')
+        : line.includes(',')
+          ? line.split(',')
+          : [line];
+      const rawDomain = (parts[0] || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase();
+      if (!rawDomain) continue;
+      if (rawDomain === 'domain' || rawDomain === 'domain_name' || rawDomain === 'domainname') {
+        continue;
+      }
+      if (!DOMAIN_PATTERN.test(rawDomain)) {
+        invalidLines.push(rawDomain);
+        continue;
+      }
+      if (seen.has(rawDomain)) continue;
+      seen.add(rawDomain);
+
+      const lineDate = (parts[1] || '').trim();
+      const purchase = calculateExpiryDate(lineDate, 1) ? lineDate : bulkPurchaseDate;
+      const lineAmountRaw = Number((parts[2] || '').trim());
+      const amount =
+        parts[2] !== undefined && parts[2].trim() !== '' && Number.isFinite(lineAmountRaw) && lineAmountRaw >= 0
+          ? lineAmountRaw
+          : safeDefaultAmount;
+      const linePlanRaw = Number((parts[3] || '').trim());
+      const plan: PlanYears = PLAN_OPTIONS.includes(linePlanRaw as PlanYears)
+        ? (linePlanRaw as PlanYears)
+        : bulkPlanYears;
+      const renewRaw = (parts[4] || '').trim().toLowerCase();
+      const renew =
+        renewRaw === 'false' || renewRaw === '0' || renewRaw === 'no' || renewRaw === 'off'
+          ? false
+          : renewRaw === 'true' || renewRaw === '1' || renewRaw === 'yes' || renewRaw === 'on'
+            ? true
+            : bulkAutoRenew;
+      const lineNotes = parts.slice(5).join(',').trim().slice(0, 500);
+
+      items.push({
+        domainName: rawDomain,
+        purchaseDate: purchase,
+        amountPaid: amount,
+        planYears: plan,
+        autoRenew: renew,
+        notes: lineNotes,
+      });
+    }
+
+    return { items, invalidLines };
+  }, [bulkText, bulkPurchaseDate, bulkAmountPaid, bulkPlanYears, bulkAutoRenew]);
+
   const openAddModal = () => {
     setEditingDomain(null);
     setDomainInput('');
@@ -152,6 +257,7 @@ export function DomainsView({ domains, onRefresh }: DomainsViewProps) {
     setAmountPaid('');
     setPlanYears(1);
     setAutoRenew(true);
+    setNotes('');
     setFieldErrors({});
     setFormError(null);
     setModalOpen(true);
@@ -164,9 +270,75 @@ export function DomainsView({ domains, onRefresh }: DomainsViewProps) {
     setAmountPaid(String(domain.amountPaid));
     setPlanYears(domain.planYears);
     setAutoRenew(domain.autoRenew);
+    setNotes(domain.notes || '');
     setFieldErrors({});
     setFormError(null);
     setModalOpen(true);
+  };
+
+  const openBulkModal = () => {
+    setBulkText('');
+    setBulkPurchaseDate(todayDateInput());
+    setBulkAmountPaid('999');
+    setBulkPlanYears(1);
+    setBulkAutoRenew(true);
+    setBulkError(null);
+    setBulkOpen(true);
+  };
+
+  const handleBulkFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    setBulkText((prev) => (prev.trim() ? `${prev.trim()}\n${text}` : text));
+    e.target.value = '';
+  };
+
+  const handleBulkImport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBulkError(null);
+    if (!bulkPurchaseDate || !calculateExpiryDate(bulkPurchaseDate, bulkPlanYears)) {
+      setBulkError('Please enter a valid default purchase date.');
+      return;
+    }
+    const amt = Number(bulkAmountPaid);
+    if (bulkAmountPaid.trim() === '' || !Number.isFinite(amt) || amt < 0) {
+      setBulkError('Please enter a valid default Amount Paid in ₹ (0 or more).');
+      return;
+    }
+    if (parsedBulkPreview.items.length === 0) {
+      setBulkError('Enter at least one valid domain name to import.');
+      return;
+    }
+
+    setBulkImporting(true);
+    try {
+      let totalCreated = 0;
+      let totalSkipped = 0;
+      const chunkSize = 2000;
+      for (let i = 0; i < parsedBulkPreview.items.length; i += chunkSize) {
+        const chunk = parsedBulkPreview.items.slice(i, i + chunkSize);
+        const res = await api.bulkCreateDomains(chunk);
+        totalCreated += res.createdCount;
+        totalSkipped += res.skippedCount;
+      }
+      setBulkOpen(false);
+      setFeedback({
+        type: 'success',
+        text: `Imported ${totalCreated} ${totalCreated === 1 ? 'domain' : 'domains'}${
+          totalSkipped > 0 ? ` (${totalSkipped} already tracked)` : ''
+        }${
+          parsedBulkPreview.invalidLines.length > 0
+            ? ` · ${parsedBulkPreview.invalidLines.length} invalid lines skipped`
+            : ''
+        }.`,
+      });
+      await onRefresh();
+    } catch (err) {
+      setBulkError((err as Error).message);
+    } finally {
+      setBulkImporting(false);
+    }
   };
 
   const validateForm = (): boolean => {
@@ -211,6 +383,7 @@ export function DomainsView({ domains, onRefresh }: DomainsViewProps) {
       amountPaid: Number(amountPaid),
       planYears,
       autoRenew,
+      notes: notes.trim().slice(0, 500),
     };
 
     setSaving(true);
@@ -279,10 +452,16 @@ export function DomainsView({ domains, onRefresh }: DomainsViewProps) {
           </p>
         </div>
 
-        <PrimaryButton onClick={openAddModal}>
-          <Plus className="h-4 w-4" />
-          Add Domain
-        </PrimaryButton>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <SecondaryButton onClick={openBulkModal}>
+            <Upload className="h-4 w-4" />
+            Bulk Import
+          </SecondaryButton>
+          <PrimaryButton onClick={openAddModal}>
+            <Plus className="h-4 w-4" />
+            Add Domain
+          </PrimaryButton>
+        </div>
       </div>
 
       {feedback && <StatusMessage type={feedback.type}>{feedback.text}</StatusMessage>}
@@ -339,16 +518,16 @@ export function DomainsView({ domains, onRefresh }: DomainsViewProps) {
               </tr>
             </thead>
             <tbody className="divide-y divide-sand-deep text-[16px]">
-              {filtered.length === 0 ? (
+              {pagedDomains.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="px-5 py-12 text-center text-[16px] text-ink-muted">
                     {domains.length === 0
-                      ? 'No domains added yet. Click "Add Domain" to start tracking.'
+                      ? 'No domains added yet. Click "Add Domain" or "Bulk Import" to start tracking.'
                       : 'No domains match your current filter.'}
                   </td>
                 </tr>
               ) : (
-                filtered.map((domain) => {
+                pagedDomains.map((domain) => {
                   const state = formatDaysLabel(domain.daysRemaining, domain.status);
                   const StateIcon = state.icon;
                   return (
@@ -428,14 +607,14 @@ export function DomainsView({ domains, onRefresh }: DomainsViewProps) {
 
       {/* Mobile Card List */}
       <div className="space-y-3 md:hidden">
-        {filtered.length === 0 ? (
+        {pagedDomains.length === 0 ? (
           <div className="dg-card rounded-2xl px-5 py-10 text-center text-[16px] text-ink-muted">
             {domains.length === 0
-              ? 'No domains added yet. Tap "Add Domain" to start tracking.'
+              ? 'No domains added yet. Tap "Add Domain" or "Bulk Import" to start tracking.'
               : 'No domains match your current filter.'}
           </div>
         ) : (
-          filtered.map((domain) => {
+          pagedDomains.map((domain) => {
             const state = formatDaysLabel(domain.daysRemaining, domain.status);
             const StateIcon = state.icon;
             return (
@@ -495,6 +674,37 @@ export function DomainsView({ domains, onRefresh }: DomainsViewProps) {
           })
         )}
       </div>
+
+      {/* Pagination Bar */}
+      {filtered.length > PAGE_SIZE && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sand-deep bg-surface/95 px-4 py-3 text-[15px]">
+          <span className="font-mono-tabular text-ink-muted">
+            Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, filtered.length)} of{' '}
+            <strong className="text-ink">{filtered.length}</strong> domains
+          </span>
+          <div className="flex items-center gap-2">
+            <OutlineButton
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="min-h-[38px] px-3 py-1.5 text-[14px]"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              Prev
+            </OutlineButton>
+            <span className="font-mono-tabular px-2 font-semibold text-ink">
+              Page {page} / {totalPages}
+            </span>
+            <OutlineButton
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="min-h-[38px] px-3 py-1.5 text-[14px]"
+            >
+              Next
+              <ChevronRight className="h-4 w-4" />
+            </OutlineButton>
+          </div>
+        </div>
+      )}
 
       {/* Add / Edit Domain Modal */}
       {modalOpen && (
@@ -657,6 +867,19 @@ export function DomainsView({ domains, onRefresh }: DomainsViewProps) {
                 Auto-renew enabled with registrar
               </label>
 
+              <div>
+                <FieldLabel htmlFor="domain-notes">Notes (optional)</FieldLabel>
+                <textarea
+                  id="domain-notes"
+                  rows={2}
+                  maxLength={500}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Registrar account, DNS notes, or client tag"
+                  className={INPUT_CLASS}
+                />
+              </div>
+
               {formError && <StatusMessage type="error">{formError}</StatusMessage>}
 
               <div className="flex items-center justify-end gap-3 pt-2">
@@ -667,6 +890,150 @@ export function DomainsView({ domains, onRefresh }: DomainsViewProps) {
                     : editingDomain
                       ? 'Save Changes'
                       : 'Add Domain'}
+                </PrimaryButton>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Import Modal */}
+      {bulkOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ink/50 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bulk-modal-title"
+        >
+          <div className="dg-card animate-panel-enter relative my-auto w-full max-w-[640px] rounded-2xl p-6 sm:p-8">
+            <button
+              type="button"
+              onClick={() => setBulkOpen(false)}
+              aria-label="Close bulk import dialog"
+              className="absolute right-5 top-5 flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg text-ink-muted hover:bg-sand hover:text-ink"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <h2
+              id="bulk-modal-title"
+              className="text-[24px] font-bold tracking-[-0.02em] text-ink"
+            >
+              Bulk Import Domains
+            </h2>
+            <p className="mt-1 text-[15px] text-ink-muted">
+              Paste one domain per line or CSV rows (<code className="font-mono-tabular">domain, purchaseDate, amountPaid, planYears, autoRenew, notes</code>) to store hundreds or thousands of domains at once.
+            </p>
+
+            <form onSubmit={handleBulkImport} noValidate className="mt-5 space-y-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <FieldLabel htmlFor="bulk-date" required>
+                    Default Purchase Date
+                  </FieldLabel>
+                  <input
+                    id="bulk-date"
+                    type="date"
+                    value={bulkPurchaseDate}
+                    onChange={(e) => setBulkPurchaseDate(e.target.value)}
+                    className={INPUT_CLASS}
+                  />
+                </div>
+                <div>
+                  <FieldLabel htmlFor="bulk-amount" required>
+                    Default Amount (₹)
+                  </FieldLabel>
+                  <input
+                    id="bulk-amount"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={bulkAmountPaid}
+                    onChange={(e) => setBulkAmountPaid(e.target.value)}
+                    className={INPUT_CLASS}
+                  />
+                </div>
+                <div>
+                  <FieldLabel htmlFor="bulk-plan" required>
+                    Default Plan
+                  </FieldLabel>
+                  <select
+                    id="bulk-plan"
+                    value={bulkPlanYears}
+                    onChange={(e) => setBulkPlanYears(Number(e.target.value) as PlanYears)}
+                    className={INPUT_CLASS}
+                  >
+                    {PLAN_OPTIONS.map((yr) => (
+                      <option key={yr} value={yr}>
+                        {yr} {yr === 1 ? 'Year' : 'Years'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <FieldLabel htmlFor="bulk-domains-text" required>
+                    Domain List / CSV
+                  </FieldLabel>
+                  <label className="cursor-pointer text-[14px] font-semibold text-brand-blue hover:underline">
+                    Upload .csv / .txt
+                    <input
+                      type="file"
+                      accept=".csv,.txt,text/csv,text/plain"
+                      onChange={handleBulkFileUpload}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
+                <textarea
+                  id="bulk-domains-text"
+                  rows={7}
+                  value={bulkText}
+                  onChange={(e) => setBulkText(e.target.value)}
+                  placeholder={'example.com\nmycompany.in, 2026-06-15, 799, 2, true, Production\napi.portal.io, 2026-01-10, 1499, 1, false'}
+                  className={`font-mono-tabular text-[14px] ${INPUT_CLASS}`}
+                />
+                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[14px] text-ink-muted">
+                  <span>
+                    Ready to import:{' '}
+                    <strong className="font-mono-tabular text-brand-green">
+                      {parsedBulkPreview.items.length}
+                    </strong>{' '}
+                    valid {parsedBulkPreview.items.length === 1 ? 'domain' : 'domains'}
+                  </span>
+                  {parsedBulkPreview.invalidLines.length > 0 && (
+                    <span className="text-status-amber">
+                      {parsedBulkPreview.invalidLines.length} invalid{' '}
+                      {parsedBulkPreview.invalidLines.length === 1 ? 'entry' : 'entries'} ignored
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <label className="flex cursor-pointer items-center gap-3 text-[15px] font-medium text-ink">
+                <input
+                  type="checkbox"
+                  checked={bulkAutoRenew}
+                  onChange={(e) => setBulkAutoRenew(e.target.checked)}
+                  className="h-4 w-4 accent-brand-green"
+                />
+                Default auto-renew enabled
+              </label>
+
+              {bulkError && <StatusMessage type="error">{bulkError}</StatusMessage>}
+
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <OutlineButton onClick={() => setBulkOpen(false)}>Cancel</OutlineButton>
+                <PrimaryButton
+                  type="submit"
+                  disabled={bulkImporting || parsedBulkPreview.items.length === 0}
+                >
+                  <Upload className="h-4 w-4" />
+                  {bulkImporting
+                    ? 'Importing...'
+                    : `Import ${parsedBulkPreview.items.length} Domains`}
                 </PrimaryButton>
               </div>
             </form>

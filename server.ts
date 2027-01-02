@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -125,13 +126,17 @@ interface AuthedRequest extends Request {
   tokenHash?: string;
 }
 
-const PORT = Number(process.env.PORT || 3000);
-const CORS_ALLOWED_ORIGINS = new Set(
-  (process.env.CORS_ALLOWED_ORIGINS || 'https://harini692007.github.io')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean),
-);
+function resolveCliArg(flag: string): string | null {
+  const idx = process.argv.indexOf(flag);
+  if (idx !== -1 && idx + 1 < process.argv.length) {
+    return process.argv[idx + 1] || null;
+  }
+  const prefixed = process.argv.find((arg) => arg.startsWith(`${flag}=`));
+  return prefixed ? prefixed.slice(flag.length + 1) : null;
+}
+
+const PORT = Number(resolveCliArg('--port') || process.env.PORT || 3000);
+const HOST = resolveCliArg('--host') || process.env.HOST || '0.0.0.0';
 const OTP_TTL_MS = 5 * 60 * 1000;
 const OTP_RESEND_COOLDOWN_MS = 30 * 1000;
 const OTP_MAX_ATTEMPTS = 5;
@@ -156,7 +161,9 @@ if (!fs.existsSync(DATA_DIR)) {
 
 const db = new DatabaseSync(DB_PATH);
 db.exec(`
+  PRAGMA busy_timeout = 5000;
   PRAGMA journal_mode = WAL;
+  PRAGMA synchronous = NORMAL;
   PRAGMA foreign_keys = ON;
 
   CREATE TABLE IF NOT EXISTS users (
@@ -1143,6 +1150,7 @@ async function dispatchUserNotification(params: {
   message: string;
   reminderDays?: number | null;
   forceSecurity?: boolean;
+  backgroundEmail?: boolean;
   req?: Request;
 }): Promise<void> {
   const settings = getUserSettings(params.user.id);
@@ -1202,18 +1210,26 @@ async function dispatchUserNotification(params: {
     });
 
     if (hasMailTransport(params.req)) {
-      try {
-        await sendEmailMessage(
-          {
-            to: params.user.email,
-            subject: emailSubject,
-            text: emailText,
-            html,
-          },
-          params.req,
-        );
-      } catch {
-        // Keep notification scan resilient if external mail credentials fail
+      const deliver = async () => {
+        try {
+          await sendEmailMessage(
+            {
+              to: params.user.email,
+              subject: emailSubject,
+              text: emailText,
+              html,
+            },
+            params.req,
+          );
+        } catch {
+          // Keep notification scan resilient if external mail credentials fail
+        }
+      };
+
+      if (params.backgroundEmail) {
+        void deliver();
+      } else {
+        await deliver();
       }
     }
   }
@@ -1552,7 +1568,7 @@ function parseDomainPayload(body: Record<string, unknown>): {
   const amountRaw = Number(body?.amountPaid);
   const planYearsRaw = Number(body?.planYears);
   const autoRenew = typeof body?.autoRenew === 'boolean' ? body.autoRenew : true;
-  const notes = String(body?.notes || '').trim().slice(0, 400);
+  const notes = String(body?.notes || '').trim().slice(0, 500);
 
   if (!DOMAIN_REGEX.test(domainName)) {
     return { error: 'Please enter a valid domain name (for example, example.com).' };
@@ -1585,26 +1601,35 @@ function parseDomainPayload(body: Record<string, unknown>): {
 async function startServer() {
   const app = express();
   app.set('trust proxy', true);
-  app.use((req, res, next) => {
-    const origin = req.get('Origin');
-    res.setHeader('Vary', 'Origin');
+  app.use(express.json({ limit: '10mb' }));
 
-    if (origin && CORS_ALLOWED_ORIGINS.has(origin)) {
+  const allowedOrigins = new Set(
+    [
+      process.env.APP_URL || '',
+      ...(process.env.ALLOWED_ORIGINS || '').split(','),
+    ]
+      .map((origin) => origin.trim().replace(/\/+$/, ''))
+      .filter(Boolean),
+  );
+
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && allowedOrigins.has(origin.replace(/\/+$/, ''))) {
       res.setHeader('Access-Control-Allow-Origin', origin);
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader(
         'Access-Control-Allow-Headers',
-        'Authorization, Content-Type, x-device-id, x-gmail-access-token',
+        'Content-Type, Authorization, x-device-id, x-gmail-access-token',
       );
-    }
-
-    if (req.method === 'OPTIONS') {
-      res.sendStatus(origin && CORS_ALLOWED_ORIGINS.has(origin) ? 204 : 403);
-      return;
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      if (req.method === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
     }
     next();
   });
-  app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/health', (_req, res) => {
     const schedulerRow = db
@@ -2341,6 +2366,7 @@ async function startServer() {
       type: 'registration',
       title: `Domain added: ${entity.domainName}`,
       message: `${entity.domainName} (${entity.planYears}-year plan, ${formatInrAmount(entity.amountPaid)}) expires on ${entity.expiryDate}. You will receive reminders at 30, 7, and 1 days before expiry, and on the expiry date.`,
+      backgroundEmail: true,
       req,
     });
 
@@ -2353,8 +2379,170 @@ async function startServer() {
       clientIp(req),
     );
 
-    await runDailyExpiryScan({ userId: uid, domainId: entity.id, req });
+    void runDailyExpiryScan({ userId: uid, domainId: entity.id, req });
     res.status(201).json({ domain: serializeDomain(entity) });
+  });
+
+  app.post('/api/domains/bulk', requireAuth, async (req: AuthedRequest, res) => {
+    const uid = req.user!.id;
+    const rawItems: unknown[] | null = Array.isArray(req.body?.domains)
+      ? (req.body.domains as unknown[])
+      : null;
+    if (!rawItems || rawItems.length === 0) {
+      res.status(400).json({ error: 'Please provide at least one domain to import.' });
+      return;
+    }
+    if (rawItems.length > 5000) {
+      res.status(400).json({ error: 'Please import up to 5,000 domains per batch.' });
+      return;
+    }
+
+    const existingRows = db
+      .prepare('SELECT domain_name FROM domains WHERE user_id = ?')
+      .all(uid) as Array<{ domain_name: string }>;
+    const existingSet = new Set(existingRows.map((r) => String(r.domain_name).toLowerCase()));
+
+    const validToInsert: Array<{
+      id: string;
+      domainName: string;
+      purchaseDate: string;
+      amountPaid: number;
+      planYears: PlanYears;
+      expiryDate: string;
+      autoRenew: boolean;
+      status: DomainStatus;
+      notes: string;
+    }> = [];
+    const errors: Array<{ index: number; domainName: string; error: string }> = [];
+    let skippedCount = 0;
+
+    rawItems.forEach((raw: unknown, idx: number) => {
+      const record = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+      const parsed = parseDomainPayload(record);
+      if (parsed.error) {
+        errors.push({
+          index: idx,
+          domainName: String(record.domainName || '').trim(),
+          error: parsed.error,
+        });
+        return;
+      }
+      if (existingSet.has(parsed.domainName!)) {
+        skippedCount += 1;
+        return;
+      }
+      existingSet.add(parsed.domainName!);
+      validToInsert.push({
+        id: makeId('dom'),
+        domainName: parsed.domainName!,
+        purchaseDate: parsed.purchaseDate!,
+        amountPaid: parsed.amountPaid!,
+        planYears: parsed.planYears!,
+        expiryDate: parsed.expiryDate!,
+        autoRenew: parsed.autoRenew ?? true,
+        status: computeDomainStatus(parsed.expiryDate!),
+        notes: parsed.notes || '',
+      });
+    });
+
+    if (validToInsert.length === 0) {
+      res.status(errors.length > 0 ? 400 : 200).json({
+        createdCount: 0,
+        skippedCount,
+        errors: errors.slice(0, 50),
+        domains: [],
+        message:
+          errors.length > 0
+            ? errors[0].error
+            : 'All listed domains are already in your domain list.',
+      });
+      return;
+    }
+
+    const ts = nowIso();
+    const insertStmt = db.prepare(`
+      INSERT INTO domains (
+        id, user_id, domain_name, purchase_date, amount_paid, plan_years,
+        expiry_date, auto_renew, status, notes, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      for (const item of validToInsert) {
+        insertStmt.run(
+          item.id,
+          uid,
+          item.domainName,
+          item.purchaseDate,
+          item.amountPaid,
+          item.planYears,
+          item.expiryDate,
+          item.autoRenew ? 1 : 0,
+          item.status,
+          item.notes,
+          ts,
+          ts,
+        );
+      }
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+
+    const insertedDomains = validToInsert.map((item) =>
+      serializeDomain({
+        id: item.id,
+        userId: uid,
+        domainName: item.domainName,
+        purchaseDate: item.purchaseDate,
+        amountPaid: item.amountPaid,
+        planYears: item.planYears,
+        expiryDate: item.expiryDate,
+        autoRenew: item.autoRenew,
+        status: item.status,
+        notes: item.notes,
+        createdAt: ts,
+        updatedAt: ts,
+      }),
+    );
+
+    const previewNames = validToInsert
+      .slice(0, 3)
+      .map((d) => d.domainName)
+      .join(', ');
+    const moreLabel =
+      validToInsert.length > 3 ? ` and ${validToInsert.length - 3} more` : '';
+
+    await dispatchUserNotification({
+      user: req.user!,
+      domainId: validToInsert.length === 1 ? validToInsert[0].id : null,
+      domainName: validToInsert.length === 1 ? validToInsert[0].domainName : null,
+      type: 'registration',
+      title: `Imported ${validToInsert.length} ${validToInsert.length === 1 ? 'domain' : 'domains'}`,
+      message: `Added ${previewNames}${moreLabel} to DomainGuard. Daily expiry alerts are enabled at 30, 7, 1, and 0 days before expiry.`,
+      backgroundEmail: true,
+      req,
+    });
+
+    pushActivity(
+      uid,
+      req.user!.fullName,
+      'domain.bulk_imported',
+      `Imported ${validToInsert.length} ${validToInsert.length === 1 ? 'domain' : 'domains'}${skippedCount > 0 ? ` (${skippedCount} duplicate skipped)` : ''}.`,
+      parseDeviceLabel(String(req.headers['user-agent'] || '')),
+      clientIp(req),
+    );
+
+    void runDailyExpiryScan({ userId: uid, req });
+
+    res.status(201).json({
+      createdCount: insertedDomains.length,
+      skippedCount,
+      errors: errors.slice(0, 50),
+      domains: insertedDomains,
+    });
   });
 
   app.put('/api/domains/:id', requireAuth, async (req: AuthedRequest, res) => {
@@ -2429,7 +2617,7 @@ async function startServer() {
       clientIp(req),
     );
 
-    await runDailyExpiryScan({ userId: uid, domainId: updated.id, req });
+    void runDailyExpiryScan({ userId: uid, domainId: updated.id, req });
     res.json({ domain: serializeDomain(updated) });
   });
 
@@ -2563,7 +2751,7 @@ async function startServer() {
     const uid = req.user!.id;
     const logs = (
       db
-        .prepare('SELECT * FROM activity_logs WHERE user_id = ? ORDER BY created_at DESC LIMIT 200')
+        .prepare('SELECT * FROM activity_logs WHERE user_id = ? ORDER BY created_at DESC LIMIT 500')
         .all(uid) as Array<Record<string, unknown>>
     ).map(mapActivityRow);
 
@@ -2630,12 +2818,19 @@ async function startServer() {
     void checkAndRunDailyJob();
   }, 60 * 60 * 1000).unref();
 
+  const httpServer = http.createServer(app);
+  let viteServer: Awaited<ReturnType<typeof createViteServer>> | null = null;
+
   if (process.env.NODE_ENV !== 'production') {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
+    const hmrDisabled = process.env.DISABLE_HMR === 'true';
+    viteServer = await createViteServer({
+      server: {
+        middlewareMode: true,
+        hmr: hmrDisabled ? false : { server: httpServer },
+      },
       appType: 'spa',
     });
-    app.use(vite.middlewares);
+    app.use(viteServer.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
@@ -2644,9 +2839,36 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, HOST, () => {
     console.log(`DomainGuard server listening on http://localhost:${PORT} (SQLite DB: ${DB_PATH})`);
   });
+
+  const shutdown = async () => {
+    try {
+      if (viteServer) {
+        await viteServer.close();
+      }
+    } catch {
+      // Ignore vite close errors on exit
+    }
+    try {
+      httpServer.close();
+    } catch {
+      // Ignore server close errors
+    }
+    try {
+      db.close();
+    } catch {
+      // Ignore db close errors
+    }
+    process.exit(0);
+  };
+
+  process.once('SIGTERM', () => void shutdown());
+  process.once('SIGINT', () => void shutdown());
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error('Failed to start DomainGuard server:', err);
+  process.exit(1);
+});
